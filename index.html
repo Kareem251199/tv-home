@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>My TV Home</title>
+<link rel="icon" href="icon.png">
+<style>
+/* Written for old TV browsers: no grid, no flex gap, no custom properties.
+   1rem is 16px on a 1920px wide screen, so everything scales with the TV. */
+html { font-size: 0.83333vw; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { width: 100vw; height: 100vh; overflow: hidden; background: #0a0d16; color: #fff;
+  font-family: Roboto, "Noto Sans", "Segoe UI", Arial, sans-serif; }
+#back { position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  background: radial-gradient(circle at 78% 0%, #24386b 0%, #121a31 38%, #0a0d16 72%); }
+#page { position: relative; padding: 4.5rem 6rem 0; }
+#clock { font-size: 7rem; font-weight: 300; line-height: 1; letter-spacing: -0.15rem; }
+#date { font-size: 1.75rem; color: #b8c1d9; margin-top: 0.8rem; }
+.row { margin-top: 3.4rem; }
+.row h2 { font-size: 1.6rem; font-weight: 500; color: #b8c1d9; margin-bottom: 1.3rem; }
+.tiles { display: flex; }
+.tile { position: relative; width: 16.5rem; height: 10.2rem; margin-right: 1.8rem; border-radius: 1.2rem;
+  display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer;
+  font-size: 2.5rem; font-weight: 700; transition: transform 0.12s; border: 0.3rem solid transparent;
+  background-origin: border-box !important; }
+.small .tile { height: 7.6rem; font-size: 1.8rem; font-weight: 500; background: #1c2540; }
+.tile.on { transform: scale(1.09); border-color: #fff; z-index: 2; }
+.small .tile.on { background: #33426f; }
+.tile:last-child { margin-right: 0; }
+#foot { position: absolute; left: 6rem; right: 6rem; bottom: 2.6rem; display: flex; justify-content: space-between;
+  font-size: 1.35rem; color: #8b95b0; }
+#hint { padding-top: 0.6rem; }
+#check { cursor: pointer; padding: 0.2rem 0.9rem; border-radius: 0.6rem; border: 0.2rem solid transparent;
+  font-size: 2rem; color: #cfd8ee; }
+#check.on { color: #fff; border-color: #fff; }
+#note { position: absolute; left: 50%; bottom: 7.5rem; transform: translateX(-50%); max-width: 74rem;
+  background: #fff; color: #10131c; font-size: 1.8rem; line-height: 1.35; padding: 1.3rem 2.2rem;
+  border-radius: 1.1rem; display: none; z-index: 5; }
+#panel { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #05070c; color: #dfe6f7;
+  padding: 3rem 4rem; display: none; z-index: 9; overflow: hidden; }
+#panel h3 { font-size: 2.2rem; margin-bottom: 1rem; }
+#panel p { font-size: 1.3rem; line-height: 1.45; margin-bottom: 1rem; word-wrap: break-word; }
+#names { font-size: 1.05rem; line-height: 1.4; column-count: 5; column-gap: 1.5rem; word-wrap: break-word; }
+</style>
+</head>
+<body>
+<div id="back"></div>
+<div id="page">
+  <div id="clock">&nbsp;</div>
+  <div id="date">&nbsp;</div>
+  <div id="rows"></div>
+</div>
+<div id="foot"><span id="hint">Arrows to move, OK to open</span><span id="check"></span></div>
+<div id="note"></div>
+<div id="panel"></div>
+<script>
+(function () {
+  "use strict";
+
+  // url:    page the TV opens directly
+  // app:    the TV's own app (name, address and number the TV knows it by)
+  // help:   shown when the TV does not let a page open it
+  var ROWS = [
+    { title: "Watch", small: false, items: [
+      { name: "YouTube", bg: "linear-gradient(135deg,#ff2b2b,#b50000)", color: "#fff",
+        app: { name: "YouTube", url: "youtube", id: "3" }, url: "https://www.youtube.com/tv" },
+      { name: "NETFLIX", bg: "linear-gradient(135deg,#200204,#050000)", color: "#e50914",
+        app: { name: "Netflix", url: "netflix", id: "1" },
+        help: "Netflix only plays in its own app. Press the NETFLIX button on your remote." },
+      { name: "Shahid", bg: "linear-gradient(135deg,#0c4a43,#06211f)", color: "#4ff0cf",
+        url: "https://shahid.mbc.net/" },
+      { name: "OSN+", bg: "linear-gradient(135deg,#4b1173,#1a0530)", color: "#fff",
+        url: "https://osnplus.com/" },
+      { name: "TOD", bg: "linear-gradient(135deg,#2c2bb8,#0d0c3f)", color: "#fff",
+        url: "https://www.tod.tv/" },
+      { name: "Disney+", bg: "linear-gradient(135deg,#1546c9,#071547)", color: "#fff",
+        url: "https://cd-dmgz.bamgrid.com/bbd/hisense_tv/index.html" }
+    ] },
+    { title: "TV and inputs", small: true, items: [
+      { name: "Live TV", source: "TV" },
+      { name: "HDMI 1", source: "HDMI1" },
+      { name: "HDMI 2", source: "HDMI2" },
+      { name: "HDMI 3", source: "HDMI3" },
+      { name: "Web search", url: "https://www.google.com/" }
+    ] }
+  ];
+
+  function el(id) { return document.getElementById(id); }
+  function has(name) { try { return typeof window[name] === "function"; } catch (e) { return false; } }
+
+  // ---- what this TV allows a page to do (looks only, changes nothing)
+  var platform = null;
+  try { platform = window.omi_platform || window.opera_omi || null; } catch (e) {}
+  var canMessage = !!(platform && typeof platform.sendPlatformMessage === "function");
+  var canInstall = has("Hisense_installApp");
+
+  function tvFunctions() {
+    var list = [], seen = {}, all = [], k, i;
+    try { for (k in window) { all.push(k); } } catch (e) {}
+    try { all = all.concat(Object.getOwnPropertyNames(window)); } catch (e) {}
+    for (i = 0; i < all.length; i++) {
+      if (!seen[all[i]] && /^(hisense|hiutils|hibrowser|websdk|vidaa|vow|omi|opera|oipf|createoipf|tvinfo|cslaunch)/i.test(all[i])) {
+        seen[all[i]] = true;
+        list.push(all[i]);
+      }
+    }
+    return list.sort();
+  }
+
+  function checkCode() {
+    var m = /Chrome\/(\d+)/.exec(navigator.userAgent), s = "";
+    if (canInstall) { s += "I"; }
+    if (has("Hisense_uninstallApp")) { s += "U"; }
+    if (has("HiUtils_createRequest")) { s += "H"; }
+    if (has("Hisense_FileWrite")) { s += "W"; }
+    if (has("WebSDK_createFileRequest")) { s += "S"; }
+    if (canMessage) { s += "M"; }
+    if (typeof window.vowOS !== "undefined") { s += "V"; }
+    if (typeof window.oipfObjectFactory !== "undefined" || has("CreateOipfObject")) { s += "O"; }
+    return (m ? m[1] : "0") + "-" + (s || "X") + "-" + tvFunctions().length;
+  }
+
+  // ---- drawing
+  var grid = [], row = 0, col = 0, panelOpen = false;
+
+  function build() {
+    var box = el("rows"), r, c, item, line, tiles, t, cells;
+    if (canInstall) {
+      ROWS[1].items.push({ name: "Add to TV Home", install: true });
+    }
+    for (r = 0; r < ROWS.length; r++) {
+      line = document.createElement("div");
+      line.className = "row" + (ROWS[r].small ? " small" : "");
+      t = document.createElement("h2");
+      t.textContent = ROWS[r].title;
+      line.appendChild(t);
+      tiles = document.createElement("div");
+      tiles.className = "tiles";
+      cells = [];
+      for (c = 0; c < ROWS[r].items.length; c++) {
+        item = ROWS[r].items[c];
+        t = document.createElement("div");
+        t.className = "tile";
+        t.textContent = item.name;
+        if (item.bg) { t.style.background = item.bg; }
+        if (item.color) { t.style.color = item.color; }
+        hook(t, r, c);
+        tiles.appendChild(t);
+        cells.push({ node: t, item: item });
+      }
+      line.appendChild(tiles);
+      box.appendChild(line);
+      grid.push(cells);
+    }
+    el("check").textContent = "TV check " + checkCode();
+    hook(el("check"), grid.length, 0);
+    grid.push([{ node: el("check"), item: { panel: true } }]);
+  }
+
+  function hook(node, r, c) {
+    node.addEventListener("mouseover", function () { focus(r, c); });
+    node.addEventListener("click", function () { focus(r, c); open(grid[r][c].item); });
+  }
+
+  function focus(r, c) {
+    var i, j;
+    row = Math.max(0, Math.min(r, grid.length - 1));
+    col = Math.max(0, Math.min(c, grid[row].length - 1));
+    for (i = 0; i < grid.length; i++) {
+      for (j = 0; j < grid[i].length; j++) {
+        if (i === row && j === col) { grid[i][j].node.classList.add("on"); }
+        else { grid[i][j].node.classList.remove("on"); }
+      }
+    }
+  }
+
+  var noteTimer = null;
+  function note(text, seconds) {
+    el("note").textContent = text;
+    el("note").style.display = "block";
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(function () { el("note").style.display = "none"; }, (seconds || 7) * 1000);
+  }
+
+  // ---- opening things
+  function askTv(app) {
+    // The message VIDAA's own home page sends to start an app.
+    try {
+      platform.sendPlatformMessage(JSON.stringify({
+        type: "APPMessage", MsgType: "appControl", action: "startThirdApp", startAppType: 1, source: "browser",
+        param: { appName: "tv-home", startFrom: "app#tvhome", startFromURL: location.href,
+          third_appName: app.name, deep_linking: app.url, third_appId: app.id, storeType: 98 }
+      }));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function open(item) {
+    if (item.panel) { showPanel(); return; }
+    if (item.install) { install(); return; }
+    if (item.source) {
+      note("Press the INPUT or SOURCE button on your remote and pick " + item.name + ".");
+      return;
+    }
+    if (item.app && canMessage && askTv(item.app)) {
+      note("Opening " + item.name + "...", 3);
+      setTimeout(function () {
+        if (document.hidden) { return; }
+        if (item.url) { location.href = item.url; } else { note(item.help); }
+      }, 3500);
+      return;
+    }
+    if (item.url) { note("Opening " + item.name + "...", 6); location.href = item.url; return; }
+    note(item.help);
+  }
+
+  function install() {
+    var here = location.href.split(/[?#]/)[0], icon = here.replace(/[^\/]*$/, "") + "icon.png";
+    try {
+      window.Hisense_installApp("mytvhome", "My TV Home", icon, icon, icon, here, "store", function (res) {
+        if (res === 0 || res === "0") { note("Added. Restart the TV, then look for My TV Home among your apps.", 15); }
+        else { note("The TV refused. Answer: " + res, 15); }
+      });
+    } catch (e) { note("The TV refused. " + e, 15); }
+  }
+
+  function showPanel() {
+    var p = el("panel"), list = tvFunctions(), h, a, n;
+    p.innerHTML = "";
+    h = document.createElement("h3"); h.textContent = "TV check " + checkCode() + "  (press Back or OK to close)";
+    a = document.createElement("p"); a.textContent = navigator.userAgent + "  |  " + window.innerWidth + " x " + window.innerHeight;
+    n = document.createElement("div"); n.id = "names"; n.textContent = list.join("  ") || "No TV functions are open to this page.";
+    p.appendChild(h); p.appendChild(a); p.appendChild(n);
+    p.style.display = "block";
+    panelOpen = true;
+  }
+  function hidePanel() { el("panel").style.display = "none"; panelOpen = false; }
+
+  // ---- remote control
+  document.addEventListener("keydown", function (e) {
+    var k = e.keyCode;
+    if (panelOpen) {
+      if (k === 13 || k === 8 || k === 27 || k === 461) { hidePanel(); e.preventDefault(); }
+      return;
+    }
+    if (k === 37) { focus(row, col - 1); }
+    else if (k === 39) { focus(row, col + 1); }
+    else if (k === 38) { focus(row - 1, col); }
+    else if (k === 40) { focus(row + 1, col); }
+    else if (k === 13) { open(grid[row][col].item); }
+    else { return; }
+    e.preventDefault();
+  });
+  el("panel").addEventListener("click", hidePanel);
+
+  // ---- clock
+  var DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+    "October", "November", "December"];
+  function tick() {
+    var d = new Date(), h = d.getHours(), m = d.getMinutes();
+    el("clock").textContent = (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m + (h < 12 ? " AM" : " PM");
+    el("date").textContent = DAYS[d.getDay()] + ", " + d.getDate() + " " + MONTHS[d.getMonth()];
+  }
+
+  build();
+  focus(0, 0);
+  tick();
+  setInterval(tick, 5000);
+}());
+</script>
+</body>
+</html>
