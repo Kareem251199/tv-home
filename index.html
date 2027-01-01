@@ -254,9 +254,34 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0d16; }
     a = document.createElement("p"); a.textContent = "You should see a full yellow frame around this screen.  Window " +
       sizeText() + ", screen " + screen.width + "x" + screen.height + ", " + (pointer ? "pointer" : "keys") + ".  " + navigator.userAgent;
     n = document.createElement("div"); n.id = "names"; n.textContent = list.join("  ") || "No TV functions are open to this page.";
-    p.appendChild(h); p.appendChild(a); p.appendChild(n);
+    p.appendChild(h); p.appendChild(videoCheck()); p.appendChild(a); p.appendChild(n);
     p.style.display = "block";
     panelOpen = true;
+  }
+  // Can this browser play protected video? It only asks, nothing is played or sent.
+  function videoCheck() {
+    var box = document.createElement("div"), m = /Chrome\/([\d.]+)/.exec(navigator.userAgent), i;
+    var systems = [["Widevine", "com.widevine.alpha"], ["PlayReady", "com.microsoft.playready"],
+      ["PlayReady new", "com.microsoft.playready.recommendation"]];
+    var config = [{ initDataTypes: ["cenc"],
+      audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
+      videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.64001f"' }] }];
+    box.id = "video";
+    box.style.cssText = "font-size:2.3rem;line-height:1.5;margin-bottom:1.2rem;color:#fff";
+    function line(label) {
+      var d = document.createElement("div"); d.textContent = label; box.appendChild(d); return d;
+    }
+    function ask(name, id) {
+      var d = line(name + ": checking...");
+      if (!navigator.requestMediaKeySystemAccess) { d.textContent = name + ": NO (not supported at all)"; return; }
+      try {
+        navigator.requestMediaKeySystemAccess(id, config).then(function () { d.textContent = name + ": YES"; },
+          function (e) { d.textContent = name + ": NO (" + ((e && e.name) || "refused") + ")"; });
+      } catch (e) { d.textContent = name + ": NO (" + e.name + ")"; }
+    }
+    line("Browser engine: Chrome " + (m ? m[1] : "unknown"));
+    for (i = 0; i < systems.length; i++) { ask(systems[i][0], systems[i][1]); }
+    return box;
   }
   function hidePanel() { el("panel").style.display = "none"; panelOpen = false; }
 
@@ -309,6 +334,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0d16; }
   focus(0, 0);
   tick();
   setInterval(tick, 5000);
+  if (/[?&#]check/.test(location.href)) { showPanel(); }
 }());
 </script>
 </body>
