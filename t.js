@@ -10,7 +10,7 @@ window.__todfix = { version: 1, mode: '' };
 
 /**
  * core-js 3.52.0
- * © 2013–2025 Denis Pushkarev (zloirock.ru), 2025–2026 CoreJS Company (core-js.io). All rights reserved.
+ * \u00a9 2013\u20132025 Denis Pushkarev (zloirock.ru), 2025\u20132026 CoreJS Company (core-js.io). All rights reserved.
  * license: https://github.com/zloirock/core-js/blob/v3.52.0/LICENSE
  * source: https://github.com/zloirock/core-js
  */
@@ -180,6 +180,16 @@ var n,o,i,a;e(536),n=e(19),o=e(212),i=e(71),a=n(o("String","toWellFormed")),t.ex
       if (c >= 65 && c <= 90) { ch = String.fromCharCode(c); return this.shiftKey ? ch : ch.toLowerCase(); }
       return 'Unidentified';
     } });
+  }());
+
+  /* Chrome before 52 leaves the page when Backspace (the Back key of many remotes) is pressed outside a text field */
+  (function () {
+    var v = /Chrome\/(\d+)/.exec(W.navigator.userAgent);
+    if (!v || +v[1] >= 52) { return; }
+    W.addEventListener('keydown', function (e) {
+      var t = e.target, text = t && (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !t.readOnly));
+      if (e.keyCode === 8 && !text) { e.preventDefault(); }
+    }, true);
   }());
 
   /* small DOM helpers */
@@ -3017,7 +3027,7 @@ window.IntersectionObserverEntry = IntersectionObserverEntry;
   }
 
   function shell() {
-    var me = '(' + todfix + '())', keep = W.TODFIX_KEEP_UA, body = D.body, frame = D.createElement('iframe'), timer;
+    var me = '(' + todfix + '())', keep = W.TODFIX_KEEP_UA, body = D.body, frame = D.createElement('iframe'), timer, backAt = 0;
     while (body.firstChild) { body.removeChild(body.firstChild); }
     body.style.cssText = 'margin:0;background:#000;overflow:hidden';
     frame.id = FRAME;
@@ -3034,24 +3044,35 @@ window.IntersectionObserverEntry = IntersectionObserverEntry;
         state.loads = (state.loads || 0) + 1;
         w.close = function () { W.close(); };
         w.addEventListener('unload', function () { watch(4); });
+        w.addEventListener('keydown', function (e) { if (e.keyCode === 8 || e.keyCode === 461) { backAt = Date.now(); } }, true);
         watch(500);
         w.focus();
       } catch (e) { state.error = String(e && e.stack || e); }
     }
     frame.onload = function () { look(); frame.focus(); frame.contentWindow.focus(); };
     /* remote keys that reach this outer page go on to the app */
+    function send(type, code, from) {
+      var w = frame.contentWindow, x = w.document.createEvent('Event');
+      x.initEvent(type, true, true);
+      ['keyCode', 'which', 'key', 'code', 'repeat'].forEach(function (n) { Object.defineProperty(x, n, { value: from ? from[n] : n === 'keyCode' || n === 'which' ? code : n === 'repeat' ? false : 'Backspace' }); });
+      (w.document.activeElement || w.document.body).dispatchEvent(x);
+      return x.defaultPrevented;
+    }
     ['keydown', 'keyup'].forEach(function (type) {
       W.addEventListener(type, function (e) {
-        var w = frame.contentWindow, x;
-        try {
-          x = w.document.createEvent('Event'); x.initEvent(type, true, true);
-          ['keyCode', 'which', 'key', 'code', 'repeat'].forEach(function (n) { Object.defineProperty(x, n, { value: e[n] }); });
-          (w.document.activeElement || w.document.body).dispatchEvent(x);
-          if (x.defaultPrevented) { e.preventDefault(); }
-          frame.focus(); w.focus();
-        } catch (err) {}
+        try { if (e.keyCode === 8) { backAt = Date.now(); } if (send(type, e.keyCode, e)) { e.preventDefault(); } frame.focus(); frame.contentWindow.focus(); } catch (err) {}
       }, true);
     });
+    /* a TV browser may turn the Back key into "previous page": give that to the app as its Back key and stay here */
+    try {
+      W.history.pushState({ todfix: 1 }, '', W.location.href);
+      W.addEventListener('popstate', function () {
+        W.history.pushState({ todfix: 1 }, '', W.location.href);
+        if (Date.now() - backAt < 800) { return; }
+        backAt = Date.now();
+        try { send('keydown', 8); send('keyup', 8); } catch (e) {}
+      });
+    } catch (e) {}
     frame.src = W.location.href;
     body.appendChild(frame);
     watch(4);
