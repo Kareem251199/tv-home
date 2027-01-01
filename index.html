@@ -61,6 +61,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0d16; }
 <div id="panel"></div>
 </div>
 <script>
+// On a TV browser that only has a mouse pointer, turn its movements into arrow keys and its click into OK.
+if (/SRAF|VIDAA|Hisense|SmartTV/i.test(navigator.userAgent)) { document.write('<script src="remote.js"><\/script>'); }
+</script>
+<script>
 (function () {
   "use strict";
 
@@ -289,6 +293,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0d16; }
   // Some TV browsers move a pointer with the arrows and also send the arrow keys.
   // While the pointer moves, it decides what is highlighted and the keys are left alone.
   document.addEventListener("mousemove", function (e) {
+    if (window.__todfixRemote) { return; }
     if (mouseX !== null && (e.clientX !== mouseX || e.clientY !== mouseY)) { pointer = true; silent = 0; }
     mouseX = e.clientX; mouseY = e.clientY;
   });
