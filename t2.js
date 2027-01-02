@@ -2825,6 +2825,31 @@ window.IntersectionObserverEntry = IntersectionObserverEntry;
 
 
 
+/* ---- Smaller pictures ---------------------------------------------------------------------------
+   TOD asks its picture server for 3840x2160 backgrounds. One such picture needs 32 MB when drawn, too much for an old TV.
+   The size is part of the address and the server offers every size, so bigger pictures are asked for at most 1280 wide (4 MB).
+   Only the size in the address of a picture changes. To keep the originals, set window.TODFIX_KEEP_IMAGES = true first. */
+(function (W) {
+  var P = W.HTMLImageElement && W.HTMLImageElement.prototype, E = W.Element.prototype, MAX = 1280;
+  var src = P && Object.getOwnPropertyDescriptor(P, 'src'), setAttribute = E.setAttribute;
+  if (W.TODFIX_KEEP_IMAGES || W.__todfixImages || !src || !src.set || !src.configurable) { return; }
+  W.__todfixImages = { changed: 0 };
+  function small(url) {
+    if (typeof url !== 'string') { return url; }
+    return url.replace(/^((?:https?:)?\/\/img\.tod\.tv\/.*\/)(\d{3,5})x(\d{3,5})(\/[^\/]*)$/, function (all, before, w, h, after) {
+      if (+w <= MAX) { return all; }
+      W.__todfixImages.changed++;
+      return before + MAX + 'x' + Math.round(h * MAX / w) + after;
+    });
+  }
+  Object.defineProperty(P, 'src', { configurable: true, enumerable: src.enumerable,
+    get: function () { return src.get.call(this); },
+    set: function (v) { src.set.call(this, small(v)); } });
+  E.setAttribute = function (name, value) {
+    return setAttribute.call(this, name, this instanceof W.HTMLImageElement && String(name).toLowerCase() === 'src' ? small(String(value)) : value);
+  };
+}(window));
+
 /* ---- Flexbox differences of Chrome before 52 ---------------------------------------------------
    The page builds its styles from one-property classes. This part reads those classes as they are added and repairs two cases:
    1. an absolutely placed box in a flex parent ignored "center" and "end" alignment, and was pushed away by the boxes before it
